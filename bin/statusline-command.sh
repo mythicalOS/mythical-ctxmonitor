@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Status line: fully inline single-line layout
-#   [Model] | ████░░░░░░ 42% | 📁 dirname | 🌿 branch [git-state] | CTX:S(90) | CacheU:85% | ⚡ 35% | session [| $X.XX] [| Xm Ys]
+#   [Model] | ████░░░░░░ 42% | 📁 dirname | 🌿 branch [git-state] | CTX:S(90) | CacheU:85% | ⚡ 5h:35% 7d:63% | session [| $X.XX] [| Xm Ys]
 #
 # Features:
 #   - ANSI color thresholds (green/yellow/orange/red) on context bar, CTX quality, rate limit
@@ -8,7 +8,10 @@
 #       * directory  -> file:///absolute/path
 #       * branch     -> git remote URL (HTTPS) when discoverable
 #   - Sub-agent indicator when JSON payload contains .agent.name
-#   - Rate limit segment from .rate_limits.five_hour.used_percentage (Claude.ai Pro/Max)
+#   - Usage-limit segment (claude.ai subscriptions): `5h:` = .rate_limits.five_hour.used_percentage,
+#     `7d:` = .rate_limits.seven_day.used_percentage. Each window is shown on its own when present
+#     (either may be absent - e.g. a plan with only a weekly limit shows `⚡ 7d:63%`), each with
+#     its own colour steps; a non-numeric value counts as absent; neither -> no segment.
 #   - Git working-tree state (ahead/behind, modified, untracked, merge/rebase) via porcelain=v2
 
 input=$(cat)
@@ -27,7 +30,6 @@ RESET="\033[0m"
 BLINK_RED="\033[5;31m"
 BRIGHT_WHITE="\033[97m"    # session ID/name
 PURPLE="\033[38;5;141m"    # sub-agent indicator
-ORANGE_209="\033[38;5;209m"  # 256-color orange 209 for weekly rate limit
 
 # ---------------------------------------------------------------------------
 # Parse stdin JSON once into variables
@@ -38,8 +40,9 @@ session_id=$(echo "$input"   | jq -r '.session_id // ""')
 current_dir=$(echo "$input"  | jq -r '.workspace.current_dir // ""')
 used_pct_raw=$(echo "$input" | jq -r '.context_window.used_percentage // empty')
 agent_name=$(echo "$input"   | jq -r '.agent.name // empty')
-rate_5h=$(echo "$input"      | jq -r '.rate_limits.five_hour.used_percentage // empty')
-rate_7d=$(echo "$input"      | jq -r '.rate_limits.seven_day.used_percentage // empty')
+# Usage windows: each may be absent independently; a non-number is treated as absent.
+rate_5h=$(echo "$input"      | jq -r '.rate_limits.five_hour.used_percentage | numbers' 2>/dev/null)
+rate_7d=$(echo "$input"      | jq -r '.rate_limits.seven_day.used_percentage | numbers' 2>/dev/null)
 
 # Cost / duration: documented under .cost in current statusLine payload
 cost_raw=$(echo "$input"     | jq -r '.cost.total_cost_usd // empty')
@@ -185,8 +188,10 @@ if [ -n "$duration_ms" ] && [ "$duration_ms" != "0" ]; then
   dur_colored=" | ${CYAN}${mins}m ${secs}s${RESET}"
 fi
 
-# Rate-limit segment (Claude.ai Pro/Max only — both windows may be absent)
-rate_colored=""
+# Usage-limit segment: "⚡ 5h:42% 7d:63%". Each window is drawn on its own when present
+# (claude.ai subscriptions only; either or both may be absent), each with its own label
+# and colour steps. Neither present -> no segment.
+rate_parts=""
 if [ -n "$rate_5h" ]; then
   rate_int=$(echo "$rate_5h" | awk '{printf "%d", $1}')
   if   [ "$rate_int" -ge 90 ]; then rate_color="$RED"
@@ -194,13 +199,21 @@ if [ -n "$rate_5h" ]; then
   elif [ "$rate_int" -ge 50 ]; then rate_color="$ORANGE"
   else                               rate_color="$SOFT_GREEN"
   fi
-  rate_colored=" | ${rate_color}⚡ ${rate_int}%${RESET}"
-  # If 7-day window is also present, append it compactly
-  if [ -n "$rate_7d" ]; then
-    rate_7d_int=$(echo "$rate_7d" | awk '{printf "%d", $1}')
-    rate_colored="${rate_colored} ${ORANGE_209}${rate_7d_int}%w${RESET}"
+  rate_parts="${rate_color}⚡ 5h:${rate_int}%${RESET}"
+fi
+if [ -n "$rate_7d" ]; then
+  rate_7d_int=$(echo "$rate_7d" | awk '{printf "%d", $1}')
+  if   [ "$rate_7d_int" -ge 90 ]; then rate_7d_color="$RED"
+  elif [ "$rate_7d_int" -ge 75 ]; then rate_7d_color="$ORANGE"
+  elif [ "$rate_7d_int" -ge 50 ]; then rate_7d_color="$YELLOW"
+  else                                  rate_7d_color="$SOFT_GREEN"
+  fi
+  if [ -n "$rate_parts" ]; then rate_parts="${rate_parts} ${rate_7d_color}7d:${rate_7d_int}%${RESET}"
+  else                           rate_parts="${rate_7d_color}⚡ 7d:${rate_7d_int}%${RESET}"
   fi
 fi
+rate_colored=""
+[ -n "$rate_parts" ] && rate_colored=" | ${rate_parts}"
 
 # Sub-agent indicator (.agent.name appears only with --agent flag/settings)
 agent_colored=""

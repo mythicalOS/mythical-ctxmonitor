@@ -31,7 +31,7 @@ Runs standalone, or as the vendored context engine inside the brokkr agent conta
 | Tool | What it does |
 |------|--------------|
 | **Scorer** — `bin/context_quality.py` | Stdlib-only Python 3, read-only. Turns a Claude Code JSONL transcript into a **0–100 quality grade** from three signals: occupancy, degradation (stale re-reads, duplicated output, error loops), and cache efficiency. CLI: `score`, `compose`, `cache`. |
-| **Statusline** — `bin/statusline-command.sh` | Renders the current grade inline (`CtxMonitor:A(92)`), cached and throttled so it costs nothing per keystroke. |
+| **Statusline** — `bin/statusline-command.sh` | Renders the current grade inline (`CTX:A(92)`), cached and throttled so it costs nothing per keystroke. On a claude.ai subscription it also shows plan usage, each figure labelled by its window: `⚡ 5h:42% 7d:63%`. Either window may be missing (a plan with only a weekly limit shows `⚡ 7d:63%`); each is coloured on its own scale, and the segment disappears when neither is reported. |
 | **Signal hook** — `bin/context-signal.sh` | A `UserPromptSubmit` hook that injects a `[ctxmonitor]` note when quality is degraded *and* the window is meaningfully full. Fail-safe: any error exits 0 and never blocks your prompt. |
 
 ## Install
